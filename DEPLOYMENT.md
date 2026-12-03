@@ -31,3 +31,7 @@ Redis 仅使用 `zationality:v2:` 前缀。报告按内容键共享缓存 7 天�
 
 `npm test`、`npm run build`、`git diff --check`。
 发布后检查 `/zationality`、`/api/zationality?route=health`、访客额度及真实分析 SSE。`health.ok=true` 仅表示变量已配置，不等于上游密钥已在线验证。
+
+## 发布身份
+
+网站 Vercel 团队对应 GitHub 账号 `catswerecaught`。发布提交需使用该账号关联的邮箱；本机旧邮箱关联到其他账号时会被 Vercel TEAM_ACCESS_REQUIRED 拦截。使用 GitHub 隐私邮箱 `217480184+catswerecaught@users.noreply.github.com` 可正确关联当前账号。
