@@ -1,33 +1,33 @@
-import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
-import path from 'node:path';
 import type { HistoryItem, Report } from '../shared/types.js';
-const root = path.resolve('data/reports');
+import { redis, prefix, reportTTL } from './redis.js';
+const valid = (id: string) => /^[a-f0-9]{24}$/.test(id);
 export async function readReport(id: string): Promise<Report | null> {
-  if (!/^[a-f0-9]{24}$/.test(id)) return null;
-  try { return JSON.parse(await readFile(path.join(root, `${id}.json`), 'utf8')); } catch { return null; }
+  if (!valid(id)) return null;
+  const source = await redis<string | null>('GET', `${prefix}report:${id}`);
+  return source ? JSON.parse(source) : null;
 }
 export async function saveReport(report: Report) {
-  await mkdir(root, { recursive: true, mode: 0o700 });
-  const dest = path.join(root, `${report.id}.json`);
-  const temp = `${dest}.${process.pid}.tmp`;
-  await writeFile(temp, JSON.stringify(report), { mode: 0o600 });
-  await rename(temp, dest);
+  await redis('SET', `${prefix}report:${report.id}`, JSON.stringify(report), 'EX', reportTTL());
 }
-export async function listReports(): Promise<HistoryItem[]> {
-  try {
-    const names = (await readdir(root)).filter(n => /^[a-f0-9]{24}\.json$/.test(n));
-    const reports = await Promise.all(names.map(n => readReport(n.slice(0, -5))));
-    return reports.filter((r): r is Report => !!r).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 20)
-      .map(({ id, query, created_at, requested_count, audited_count }) => ({ id, query, created_at, requested_count, audited_count }));
-  } catch { return []; }
+// Per-device history stores references. Removing it never deletes another visitor's cached report.
+export async function rememberReport(device: string, id: string) {
+  await redis('EVAL', "redis.call('ZADD', KEYS[1], ARGV[1], ARGV[2]); redis.call('ZREMRANGEBYRANK', KEYS[1], 0, -51); redis.call('EXPIRE', KEYS[1], ARGV[3]); return 1", 1, `${prefix}history:${device}`, Date.now(), id, reportTTL());
 }
-export async function clearReports(): Promise<number> {
-  return clearReportsAt(root);
+export async function listReports(device: string): Promise<HistoryItem[]> {
+  const ids = await redis<string[]>('ZREVRANGE', `${prefix}history:${device}`, 0, 19);
+  const reports = await Promise.all(ids.map(readReport));
+  return reports.filter((r): r is Report => !!r).map(({ id, query, created_at, requested_count, audited_count }) => ({ id, query, created_at, requested_count, audited_count }));
 }
-export async function clearReportsAt(directory: string): Promise<number> {
-  let names: string[];
-  try { names = (await readdir(directory)).filter(name => /^[a-f0-9]{24}\.json$/.test(name)); }
-  catch { return 0; }
-  const results = await Promise.allSettled(names.map(name => unlink(path.join(directory, name))));
-  return results.filter(result => result.status === 'fulfilled').length;
+export async function readOwnReport(device: string, id: string) {
+  if (!valid(id) || await redis('ZSCORE', `${prefix}history:${device}`, id) === null) return null;
+  return readReport(id);
+}
+export async function clearReports(device: string) { return redis<number>('DEL', `${prefix}history:${device}`); }
+export async function cachedJson<T>(name: string, ttl: number, load: () => Promise<T>): Promise<T> {
+  const key = `${prefix}public:${name}`;
+  const source = await redis<string | null>('GET', key);
+  if (source) return JSON.parse(source);
+  const data = await load();
+  await redis('SET', key, JSON.stringify(data), 'EX', ttl);
+  return data;
 }

@@ -23,13 +23,13 @@ export async function runPipeline(input: z.infer<typeof querySchema>, emit: (p: 
   let candidates: Candidate[];
   const questionUrl = input.question_url || (/^https:\/\/(www\.)?zhihu\.com\/question\/\d+/.test(input.query) ? input.query : undefined);
   if (questionUrl) {
-    const raw = await zhihu(['question', 'answers', '--question-url', questionUrl, '--limit', String(input.count)], signal);
+    const raw = await zhihu('answers', { QuestionUrl: questionUrl, Limit: input.count }, signal);
     candidates = normalizeCandidates(raw.Data?.Items ?? [], 'answer_summary');
     warnings.push('问题回答接口不提供点赞数与作者信息；对照顺序为接口默认返回顺序。');
   } else {
     // Zhihu returns at most 10 search results. Ask for the full eligible page so
     // blank excerpts and non-answer results do not unnecessarily shrink the user's sample.
-    const raw = await zhihu(['search', 'zhihu', '--query', input.query, '--count', '10'], signal);
+    const raw = await zhihu('search', { Query: input.query, Count: 10 }, signal);
     candidates = normalizeCandidates(raw.Data?.Items ?? [], 'search_excerpt').slice(0, input.count);
   }
   if (!candidates.length) throw new ServiceError('没有召回可审计的回答。请缩短关键词，或输入具体知乎问题链接。文章与问题结果不会混入回答排行。', 'NO_ANSWERS', 422);

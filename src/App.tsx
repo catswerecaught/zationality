@@ -4,7 +4,7 @@ import type { HistoryItem, HotItem, Progress, QuotaItem, Report } from '../share
 import AnswerCard from './AnswerCard';
 import AnimatedCollapse from './AnimatedCollapse';
 import CountSelector from './CountSelector';
-import { getJson, streamAnalysis } from './api';
+import { apiUrl, getJson, streamAnalysis } from './api';
 
 const phases: { key: Progress['phase']; label: string }[] = [{ key: 'recall', label: '召回回答' }, { key: 'decompose', label: '拆解论证' }, { key: 'verify', label: '交叉取证' }, { key: 'score', label: '三维诊断' }, { key: 'rank', label: '可信重排' }];
 function Brand({ compact = false }: { compact?: boolean }) {
@@ -18,7 +18,7 @@ function MethodDialog({ onClose }: { onClose: () => void }) {
 export default function App() {
   const [query, setQuery] = useState('');
   const [count, setCount] = useState(5);
-  const [useCache, setUseCache] = useState(true);
+  const useCache = true;
   const [dark, setDark] = useState(() => localStorage.getItem('zationality-theme') === 'dark');
   const [hot, setHot] = useState<HotItem[]>([]);
   const [hotError, setHotError] = useState('');
@@ -40,7 +40,7 @@ export default function App() {
   const [report, setReport] = useState<Report | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [elapsed, setElapsed] = useState(0);
-  const [health, setHealth] = useState<{ deepseek_configured: boolean; model: string } | null>(null);
+  const [health, setHealth] = useState<{ ok: boolean; deepseek_configured: boolean; model: string } | null>(null);
   const abort = useRef<AbortController | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const startedAt = useRef(0);
@@ -52,8 +52,8 @@ export default function App() {
   };
   useEffect(() => {
     getJson<{ items: HotItem[] }>('/api/hot').then(r => setHot(r.items)).catch(e => setHotError(e.message));
-    void loadQuota(); void loadHistory();
-    getJson<{ deepseek_configured: boolean; model: string }>('/api/health').then(setHealth).catch(() => {});
+    void loadQuota().then(loadHistory);
+    getJson<{ ok: boolean; deepseek_configured: boolean; model: string }>('/api/health').then(setHealth).catch(() => {});
     return () => abort.current?.abort();
   }, []);
   useEffect(() => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; localStorage.setItem('zationality-theme', dark ? 'dark' : 'light'); }, [dark]);
@@ -78,7 +78,7 @@ export default function App() {
         p => setProgress(prev => ({ ...p, percent: Math.max(prev?.percent ?? 0, p.percent) })),
         r => { setReport(r); void loadHistory(); void loadQuota(); });
     } catch (e) { setError(controller.signal.aborted ? '本次分析已取消。你可以调整问题后重新开始。' : (e as Error).message); }
-    finally { setBusy(false); abort.current = null; }
+    finally { setBusy(false); abort.current = null; void loadQuota(); }
   }
   async function openReport(id: string) {
     if (busy) return;
@@ -89,7 +89,7 @@ export default function App() {
     if (busy) { setClearError('分析进行中，完成后再清空记录。'); return; }
     setClearBusy(true); setClearError('');
     try {
-      const response = await fetch('/api/reports', { method: 'DELETE' });
+      const response = await fetch(apiUrl('/api/reports'), { method: 'DELETE', headers: { 'Content-Type': 'application/json' } });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || '清空记录失败');
       setHistory([]); setClearConfirmOpen(false);
@@ -97,11 +97,11 @@ export default function App() {
     finally { setClearBusy(false); }
   }
   const hotExpanded = !busy && (!workspaceActive || hotReopened);
-  const ready = health?.deepseek_configured;
+  const ready = health?.ok;
   const phaseIndex = phases.findIndex(p => p.key === progress?.phase);
   return <div className="app-shell">
-    <aside className="side-rail"><button className="rail-brand" aria-label="回到首页" onClick={() => { if (!busy) { setReport(null); setQuery(''); setProgress(null); setError(''); setWorkspaceActive(false); setHotReopened(false); window.scrollTo({ top: 0, behavior: 'smooth' }); } }}><Brand compact/></button><div className="rail-items"><button className={!historyOpen ? 'rail-button active' : 'rail-button'} title="研究工作台" aria-label="研究工作台" onClick={() => { setHistoryOpen(false); searchRef.current?.focus(); }}><Layers3 size={21}/></button><button className={historyOpen ? 'rail-button active' : 'rail-button'} title="分析记录" aria-label="分析记录" onClick={() => setHistoryOpen(!historyOpen)}><History size={21}/>{history.length > 0 && <i/>}</button><button className="rail-button" title="评分方法" aria-label="评分方法" onClick={() => setMethodOpen(true)}><FlaskConical size={21}/></button></div><div className="rail-bottom"><span className="rail-line"/><button className="rail-button" title={dark ? '切换浅色模式' : '切换深色模式'} aria-label={dark ? '切换浅色模式' : '切换深色模式'} onClick={() => setDark(!dark)}>{dark ? <Sun size={20}/> : <Moon size={20}/>}</button><span className="avatar-local" title="本地研究工作台">Z</span></div></aside>
-    <div className="page-shell"><header className="topbar"><Brand/><div className="topbar-controls"><div className="quota-container"><button aria-label={quotaError ? '额度暂不可用' : 'API 实时额度'} className={`quota-badge ${quotaError ? 'quota-unavailable' : ''}`} aria-expanded={quotaOpen} onClick={() => { setQuotaOpen(!quotaOpen); if (!quotaOpen) void loadQuota(); }}><span className="live-dot"/><span>{quotaError ? '额度暂不可用' : 'API 额度'}</span>{quota.length > 0 && !quotaError && <b>{new Intl.NumberFormat('en').format(quota.find(q => q.APIID === 'zhihu_search')?.RemainingQuota ?? 0)}</b>}<ChevronDown size={13}/></button>{quotaOpen && <div className="quota-popover"><div><h3>开放平台 · 当日额度</h3><button className="icon-button" disabled={quotaLoading} aria-label="刷新额度" onClick={() => void loadQuota()}><RefreshCw size={14} className={quotaLoading ? 'spin' : ''}/></button></div>{quotaError ? <p className="inline-error">{quotaError}</p> : quota.map(q => <div className="quota-row" key={q.APIID}><span>{q.APIName}</span><b>{q.RemainingQuota.toLocaleString()}<small> / {q.TotalQuota.toLocaleString()}</small></b><div className="quota-track"><i style={{ width: `${Math.max(0, q.RemainingQuota / (q.TotalQuota || 1) * 100)}%` }}/></div></div>)}<p>查询不消耗业务额度{quotaTime && <> · {new Date(quotaTime).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 更新</>}</p></div>}</div><span className="control-divider"/><label className="cache-control"><Database size={14}/><span>演示缓存</span><input aria-label="演示缓存" className="sr-only" type="checkbox" checked={useCache} disabled={busy} onChange={e => setUseCache(e.target.checked)}/><span className={`toggle ${useCache ? 'on' : ''}`} aria-hidden="true"><i/></span></label><button className="method-button" aria-label="评分方法" onClick={() => setMethodOpen(true)}><CircleHelp size={16}/><span>评分方法</span></button></div></header>
+    <aside className="side-rail"><button className="rail-brand" aria-label="回到首页" onClick={() => { if (!busy) { setReport(null); setQuery(''); setProgress(null); setError(''); setWorkspaceActive(false); setHotReopened(false); window.scrollTo({ top: 0, behavior: 'smooth' }); } }}><Brand compact/></button><div className="rail-items"><button className={!historyOpen ? 'rail-button active' : 'rail-button'} title="研究工作台" aria-label="研究工作台" onClick={() => { setHistoryOpen(false); searchRef.current?.focus(); }}><Layers3 size={21}/></button><button className={historyOpen ? 'rail-button active' : 'rail-button'} title="分析记录" aria-label="分析记录" onClick={() => setHistoryOpen(!historyOpen)}><History size={21}/>{history.length > 0 && <i/>}</button><button className="rail-button" title="评分方法" aria-label="评分方法" onClick={() => setMethodOpen(true)}><FlaskConical size={21}/></button></div><div className="rail-bottom"><span className="rail-line"/><button className="rail-button" title={dark ? '切换浅色模式' : '切换深色模式'} aria-label={dark ? '切换浅色模式' : '切换深色模式'} onClick={() => setDark(!dark)}>{dark ? <Sun size={20}/> : <Moon size={20}/>}</button><span className="avatar-local" title="访客研究工作台">Z</span></div></aside>
+    <div className="page-shell"><header className="topbar"><Brand/><div className="topbar-controls"><div className="quota-container"><button aria-label={quotaError ? '额度暂不可用' : '今日可用次数'} className={`quota-badge ${quotaError ? 'quota-unavailable' : ''}`} aria-expanded={quotaOpen} onClick={() => { setQuotaOpen(!quotaOpen); if (!quotaOpen) void loadQuota(); }}><span className="live-dot"/><span>{quotaError ? '额度暂不可用' : '今日次数'}</span>{quota.length > 0 && !quotaError && <b>{new Intl.NumberFormat('en').format(quota.find(q => q.APIID === 'zhihu_search')?.RemainingQuota ?? 0)}</b>}<ChevronDown size={13}/></button>{quotaOpen && <div className="quota-popover"><div><h3>访客 · 当日额度</h3><button className="icon-button" disabled={quotaLoading} aria-label="刷新额度" onClick={() => void loadQuota()}><RefreshCw size={14} className={quotaLoading ? 'spin' : ''}/></button></div>{quotaError ? <p className="inline-error">{quotaError}</p> : quota.map(q => <div className="quota-row" key={q.APIID}><span>{q.APIName}</span><b>{q.RemainingQuota.toLocaleString()}<small> / {q.TotalQuota.toLocaleString()}</small></b><div className="quota-track"><i style={{ width: `${Math.max(0, q.RemainingQuota / (q.TotalQuota || 1) * 100)}%` }}/></div></div>)}<p>设备与 IP 各限 10 次/日，间隔 10 秒；北京时间 0 点重置。失败或取消的分析也计次。{quotaTime && <> · {new Date(quotaTime).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 更新</>}</p></div>}</div><span className="control-divider"/><span className="cache-control" title="报告缓存保留 7 天"><Database size={14}/><span>缓存已开启</span></span><button className="method-button" aria-label="评分方法" onClick={() => setMethodOpen(true)}><CircleHelp size={16}/><span>评分方法</span></button></div></header>
     <main className={workspaceActive ? 'workspace-active' : 'workspace-welcome'}>
       <section className={`hero ${workspaceActive ? 'hero-active' : ''}`}>
         <div className="hero-intro" aria-hidden={workspaceActive}><h1>让好的论证，<em>浮出水面。</em></h1></div>
@@ -115,7 +115,7 @@ export default function App() {
               : <button className="pill-send" type="submit" title="开始可信度分析" aria-label="开始可信度分析" disabled={!query.trim() || (health !== null && !ready)}><ArrowUp size={24} strokeWidth={2.2}/></button>}
           </div>
         </form>
-        {health && !ready && <p className="inline-error">DeepSeek 暂不可用，请检查本地服务配置。</p>}
+        {health && !ready && <p className="inline-error">服务暂不可用，请稍后再试或联系站点管理员。</p>}
         <AnimatedCollapse open={hotExpanded} id="zhihu-hot-topics" className="hot-collapse">
         <div className="hot-topics">
           <div className="hot-label"><Flame size={18} aria-hidden="true"/><span>知乎热榜</span></div>
@@ -137,7 +137,7 @@ export default function App() {
       </div>}
 
     </main></div>
-    {historyOpen && <><div className="panel-scrim" onClick={() => { setHistoryOpen(false); setClearConfirmOpen(false); }}/><section className="history-panel"><div className="history-heading"><h2>分析记录</h2><div className="history-heading-actions">{history.length > 0 && <button className="clear-history-button" disabled={busy || clearBusy} onClick={() => { setClearError(''); setClearConfirmOpen(true); }}><Trash2 size={15}/>清空记录</button>}<button className="icon-button" aria-label="关闭分析记录" onClick={() => { setHistoryOpen(false); setClearConfirmOpen(false); }}><X size={19}/></button></div></div>{history.length ? <>{history.map(h => <button className="history-item" key={h.id} disabled={busy} onClick={() => void openReport(h.id)}><span><Database size={14}/>{new Date(h.created_at).toLocaleDateString('zh-CN')}<small>{h.audited_count} 条诊断</small></span><strong>{h.query}</strong><ArrowUpRight size={16}/></button>)}<div className="history-tip"><Clock3 size={14}/><p>历史报告反映核查当时的证据。关闭演示缓存，可重新进行实时分析。</p></div></> : <div className="history-empty"><History size={30}/><h3>暂无分析记录</h3></div>}{clearConfirmOpen && <div className="clear-dialog-backdrop" role="presentation" onClick={event => { if (event.target === event.currentTarget && !clearBusy) setClearConfirmOpen(false); }}><section className="clear-dialog" role="alertdialog" aria-modal="true" aria-labelledby="clear-dialog-title" aria-describedby="clear-dialog-description"><div className="clear-dialog-icon"><Trash2 size={20}/></div><h3 id="clear-dialog-title">清空所有分析记录？</h3><p id="clear-dialog-description">本地保存的历史报告将被删除，此操作无法撤销。</p>{clearError && <p className="clear-error" role="alert">{clearError}</p>}<div className="clear-dialog-actions"><button className="clear-cancel" disabled={clearBusy} onClick={() => setClearConfirmOpen(false)}>取消</button><button className="clear-confirm" disabled={clearBusy} onClick={() => void clearHistory()}>{clearBusy ? '正在清空…' : '删除全部记录'}</button></div></section></div>}</section></>}
+    {historyOpen && <><div className="panel-scrim" onClick={() => { setHistoryOpen(false); setClearConfirmOpen(false); }}/><section className="history-panel"><div className="history-heading"><h2>分析记录</h2><div className="history-heading-actions">{history.length > 0 && <button className="clear-history-button" disabled={busy || clearBusy} onClick={() => { setClearError(''); setClearConfirmOpen(true); }}><Trash2 size={15}/>清空记录</button>}<button className="icon-button" aria-label="关闭分析记录" onClick={() => { setHistoryOpen(false); setClearConfirmOpen(false); }}><X size={19}/></button></div></div>{history.length ? <>{history.map(h => <button className="history-item" key={h.id} disabled={busy} onClick={() => void openReport(h.id)}><span><Database size={14}/>{new Date(h.created_at).toLocaleDateString('zh-CN')}<small>{h.audited_count} 条诊断</small></span><strong>{h.query}</strong><ArrowUpRight size={16}/></button>)}<div className="history-tip"><Clock3 size={14}/><p>历史报告反映核查当时的证据。报告缓存默认保留 7 天，过期后自动清除。</p></div></> : <div className="history-empty"><History size={30}/><h3>暂无分析记录</h3></div>}{clearConfirmOpen && <div className="clear-dialog-backdrop" role="presentation" onClick={event => { if (event.target === event.currentTarget && !clearBusy) setClearConfirmOpen(false); }}><section className="clear-dialog" role="alertdialog" aria-modal="true" aria-labelledby="clear-dialog-title" aria-describedby="clear-dialog-description"><div className="clear-dialog-icon"><Trash2 size={20}/></div><h3 id="clear-dialog-title">清空所有分析记录？</h3><p id="clear-dialog-description">将清除此设备的历史入口，不影响其他访客的报告缓存。</p>{clearError && <p className="clear-error" role="alert">{clearError}</p>}<div className="clear-dialog-actions"><button className="clear-cancel" disabled={clearBusy} onClick={() => setClearConfirmOpen(false)}>取消</button><button className="clear-confirm" disabled={clearBusy} onClick={() => void clearHistory()}>{clearBusy ? '正在清空…' : '清空我的记录'}</button></div></section></div>}</section></>}
     {methodOpen && <MethodDialog onClose={() => setMethodOpen(false)}/>}
   </div>;
 }

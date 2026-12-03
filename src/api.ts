@@ -1,12 +1,13 @@
 import type { Progress, Report } from '../shared/types';
+export function apiUrl(route: string) { return `/api/zationality?route=${encodeURIComponent(route.replace(/^\/api\//, ''))}`; }
 export async function getJson<T>(url: string): Promise<T> {
-  const response = await fetch(url);
+  const response = await fetch(apiUrl(url));
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || '请求失败，请稍后重试');
   return data;
 }
 export async function streamAnalysis(input: unknown, signal: AbortSignal, onProgress: (p: Progress) => void, onReport: (r: Report) => void) {
-  const response = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal });
+  const response = await fetch(apiUrl('/api/analyze'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal });
   if (!response.ok) {
     const data = await response.json(); throw new Error(data.error || '分析请求失败');
   }

@@ -1,7 +1,4 @@
 import './config.js';
-import { execFile } from 'node:child_process';
-import { homedir } from 'node:os';
-import path from 'node:path';
 import type { Evidence } from '../shared/types.js';
 import { plainText, safeUrl } from './domain.js';
 
@@ -18,25 +15,27 @@ export function limiter(max: number) {
     finally { active--; waiting.shift()?.(); }
   };
 }
-const cliLimit = limiter(2);
-export const cliPath = process.env.ZHIHU_CLI_PATH || (process.platform === 'darwin'
-  ? path.join(homedir(), 'Library/Application Support/zhihu-cli/current/zhihu-cli')
-  : path.join(process.env.XDG_DATA_HOME || path.join(homedir(), '.local/share'), 'zhihu-cli/current/zhihu-cli'));
-export async function zhihu(args: string[], signal?: AbortSignal): Promise<any> {
-  return cliLimit(() => new Promise((resolve, reject) => {
-    if (signal?.aborted) { reject(new ServiceError('分析已取消', 'CANCELLED', 499)); return; }
-    execFile(cliPath, [...args, '--timeout', '45s'], { timeout: 50000, maxBuffer: 8 * 1024 * 1024, signal }, (error, stdout) => {
-      let json: any;
-      try { json = JSON.parse(stdout); } catch { /* Report a controlled message, never process arguments. */ }
-      if (error || json?.ok === false || (json?.Code !== undefined && json.Code !== 0)) {
-        const code = String(json?.error?.code ?? json?.Code ?? (error?.name === 'AbortError' ? 'CANCELLED' : 'ZHIHU_UNAVAILABLE'));
-        reject(new ServiceError(code === '30001' || code === '30002' ? '知乎接口限流或额度不足，请稍后再试。' : json?.error?.message ?? json?.Message ?? '知乎服务暂不可用，请检查网络及 CLI 凭证。', code));
-      } else resolve(json);
-    });
-  }));
+const searchLimit = limiter(2);
+const endpoints = { search: 'zhihu_search', global: 'global_search', hot: 'hot_list', answers: 'question_answers', quota: '../quota' } as const;
+export async function zhihu(kind: keyof typeof endpoints, params: Record<string, string | number> = {}, signal?: AbortSignal): Promise<any> {
+  if (!process.env.ZHIHU_ACCESS_SECRET) throw new ServiceError('知乎服务尚未配置，请联系站点管理员。', 'ZHIHU_NOT_CONFIGURED', 503);
+  return searchLimit(async () => {
+    const url = new URL(endpoints[kind], 'https://developer.zhihu.com/api/v1/content/');
+    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
+    let response: Response;
+    try {
+      response = await fetch(url, { headers: { Authorization: `Bearer ${process.env.ZHIHU_ACCESS_SECRET}`, 'Content-Type': 'application/json', 'X-Request-Timestamp': String(Math.floor(Date.now() / 1000)) }, signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(45000)]) });
+    } catch { throw new ServiceError(signal?.aborted ? '分析已取消' : '知乎连接失败或超时，请稍后重试。', signal?.aborted ? 'CANCELLED' : 'ZHIHU_NETWORK'); }
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data || data.Code !== 0) {
+      const code = String(data?.Code ?? response.status);
+      throw new ServiceError(['30001', '30002', '429'].includes(code) ? '知乎接口限流或额度不足，请稍后再试。' : '知乎服务暂不可用，请联系站点管理员或稍后再试。', `ZHIHU_${code}`);
+    }
+    return data;
+  });
 }
 export async function globalSearch(claim: string, prefix: string, signal: AbortSignal): Promise<Evidence[]> {
-  const response = await zhihu(['search', 'global', '--query', claim, '--count', '3'], signal);
+  const response = await zhihu('global', { Query: claim, Count: 3 }, signal);
   return (response.Data?.Items ?? []).flatMap((item: any, index: number) => {
     const url = safeUrl(item.Url);
     if (!url) return [];
@@ -50,7 +49,7 @@ export async function globalSearch(claim: string, prefix: string, signal: AbortS
 const modelLimit = limiter(3);
 export const modelName = () => process.env.DEEPSEEK_MODEL || 'deepseek-flash';
 export async function deepseek(system: string, input: unknown, opts: { json?: boolean; signal: AbortSignal }) {
-  if (!process.env.DEEPSEEK_API_KEY) throw new ServiceError('请先在本地服务端配置 DeepSeek API Key。', 'DEEPSEEK_NOT_CONFIGURED', 503);
+  if (!process.env.DEEPSEEK_API_KEY) throw new ServiceError('分析服务尚未配置，请联系站点管理员。', 'DEEPSEEK_NOT_CONFIGURED', 503);
   return modelLimit(async () => {
     opts.signal.throwIfAborted();
     let response: Response;

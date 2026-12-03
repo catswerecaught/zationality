@@ -1,0 +1,11 @@
+{
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": { "api/zationality.ts": { "maxDuration": 300 } },
+  "rewrites": [
+    { "source": "/zationality/assets/:path*", "destination": "/assets/:path*" },
+    { "source": "/zationality/favicon.svg", "destination": "/favicon.svg" },
+    { "source": "/zationality", "destination": "/index.html" },
+    { "source": "/zationality/", "destination": "/index.html" }
+  ]
+}
