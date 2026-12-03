@@ -1,6 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Request, Response } from 'express';
-import { isIP } from 'node:net';
+import { clientIP } from './client-ip.js';
 import { redis, prefix } from './redis.js';
 import { ServiceError } from './providers.js';
 const cookieName = 'zationality_device';
@@ -17,10 +17,7 @@ export function visitor(req: Request, res: Response) {
   const verified = /^[a-f0-9-]{36}$/.test(candidate || '') && /^[a-f0-9]{64}$/.test(signature || '') && timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
   const id = verified ? candidate : randomUUID();
   if (!verified) res.append('Set-Cookie', `${cookieName}=${id}.${hashIdentity(id)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${process.env.VERCEL || process.env.NODE_ENV === 'production' ? '; Secure' : ''}`);
-  // Vercel overwrites this header at its trusted edge; never trust user X-Forwarded-For.
-  const edgeIP = req.headers['x-vercel-forwarded-for'];
-  const ip = process.env.VERCEL ? (typeof edgeIP === 'string' ? edgeIP.split(',')[0].trim() : '') : (req.socket.remoteAddress || '');
-  if (!isIP(ip)) throw new ServiceError('无法确认访问来源，请稍后重试。', 'INVALID_CLIENT_IP', 503);
+  const ip = clientIP(req);
   return { device: hashIdentity(`device:${id}`), ip: hashIdentity(`ip:${ip}`) };
 }
 export function dayWindow(now = Date.now()) {

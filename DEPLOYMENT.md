@@ -19,7 +19,7 @@
 
 每个浏览器设备及每个 IP 各最多 10 次/日，两者任一达到上限即拒绝。按北京时间 00:00 重置。设备和 IP 两次分析均至少相隔 10 秒。Redis Lua 原子校验并计数，覆盖多个 Vercel 实例。缓存命中、已接受后失败或取消也计次；输入不合法、未配置服务、限流拒绝、同题正在执行不计次。历史回放不计分析次数。
 
-使用 HttpOnly、SameSite=Lax、生产环境 Secure 的签名 cookie 标识浏览器设备；匿名网站不能可靠识别物理设备，清除 cookie/更换浏览器会获得新设备身份，IP 限额仍有效。同一公网 IP 的多位用户共享 IP 额度。Vercel 环境只信任平台覆写的 `x-vercel-forwarded-for`，不信任访客提供的 `x-forwarded-for`；若前方增加其他代理需重新验证来源策略。
+使用 HttpOnly、SameSite=Lax、生产环境 Secure 的签名 cookie 标识浏览器设备；匿名网站不能可靠识别物理设备，清除 cookie/更换浏览器会获得新设备身份，IP 限额仍有效。同一公网 IP 的多位用户共享 IP 额度。Vercel 环境只信任平台覆写的 `x-vercel-forwarded-for`，不信任访客提供的 `x-forwarded-for`；前方为 Cloudflare 时，仅当 Vercel 确认的来源 IP 位于 Cloudflare 官方网段内，才采信 cf-connecting-ip，避免代理出口共享额度或直接伪造该头。其他代理需重新验证来源策略。
 
 Redis 仅使用 `zationality:v2:` 前缀。报告按内容键共享缓存 7 天，但历史索引按设备隔离，详情需验证当前设备曾访问过该报告。清空仅删除自己的历史入口。Redis 只保存 IP 的 HMAC，不保存原始 IP。
 
@@ -35,3 +35,7 @@ Redis 仅使用 `zationality:v2:` 前缀。报告按内容键共享缓存 7 天�
 ## 发布身份
 
 网站 Vercel 团队对应 GitHub 账号 `catswerecaught`。发布提交需使用该账号关联的邮箱；本机旧邮箱关联到其他账号时会被 Vercel TEAM_ACCESS_REQUIRED 拦截。使用 GitHub 隐私邮箱 `217480184+catswerecaught@users.noreply.github.com` 可正确关联当前账号。
+
+## Hobby 函数数量
+
+原站已占用 12 个函数。为新增 Zationality，原 generate_invites 与 generate_member_codes 的处理函数原样移至 lib/code-generators，由一个 generate-codes 函数分发，Vercel rewrites 保持原 API URL。合计仍为 12 个函数。
