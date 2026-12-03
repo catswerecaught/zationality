@@ -1,11 +1,18 @@
 import { z } from 'zod';
+import { sourceIdentity } from './source-url.js';
 import type { Audit, Candidate, Evidence, Report } from '../shared/types.js';
 
 export const querySchema = z.object({
-  query: z.string().trim().min(2, '请输入至少两个字符').max(300, '问题请控制在 300 字以内'),
-  count: z.number().int().min(4).max(10),
+  mode: z.enum(['rank', 'single']).default('rank'),
+  query: z.string().trim().max(300, '问题请控制在 300 字以内').default(''),
+  count: z.number().int().min(4).max(6).default(5),
   use_cache: z.boolean().default(true),
   question_url: z.string().url().optional().refine(v => !v || /^https:\/\/(www\.)?zhihu\.com\/question\/\d+\/?(?:\?.*)?$/.test(v), '请输入有效的知乎问题链接'),
+  answer_url: z.string().url().max(1000).optional().refine(v => { try { return !v || !!sourceIdentity(v); } catch { return false; } }, '请输入知乎回答或文章的 HTTPS 原文链接'),
+  source_text: z.string().trim().min(20, '正文至少需要 20 个字符').max(12000, '正文请控制在 12000 字以内').optional(),
+}).superRefine((data, context) => {
+  if (data.mode === 'rank' && (data.query.length < 2 || data.answer_url || data.source_text)) context.addIssue({ code: 'custom', message: '请输入至少两个字符的问题，或使用单条分析入口。' });
+  if (data.mode === 'single' && (!data.answer_url && !data.source_text || data.question_url)) context.addIssue({ code: 'custom', message: '请提供知乎原文链接或粘贴正文。' });
 });
 export const decompositionSchema = z.object({
   core_claim: z.string().min(1).max(300),

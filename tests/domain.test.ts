@@ -12,8 +12,8 @@ test('可信度由固定权重计算且四舍五入到一位小数', () => {
   assert.equal(credibility(80, 90, 70), 82);
   assert.equal(credibility(91.5, 81.2, 70.7), 83.2);
 });
-test('请求拒绝<=3、超过10、非整数、空问题和伪装的问题链接', () => {
-  for (const count of [3, 11, 5.5]) assert.equal(querySchema.safeParse({ query: '问题', count }).success, false);
+test('请求拒绝<=3、超过6、非整数、空问题和伪装的问题链接', () => {
+  for (const count of [3, 7, 11, 5.5]) assert.equal(querySchema.safeParse({ query: '问题', count }).success, false);
   assert.equal(querySchema.safeParse({ query: ' ', count: 6 }).success, false);
   assert.equal(querySchema.safeParse({ query: '问题', count: 6, question_url: 'https://zhihu.com.evil.test/question/1' }).success, false);
 });

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 
-const counts = [4, 5, 6, 7, 8, 9, 10];
+const counts = [4, 5, 6];
 export default function CountSelector({ value, onChange, disabled }: {
   value: number; onChange: (value: number) => void; disabled: boolean;
 }) {

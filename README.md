@@ -34,8 +34,14 @@ React 19 / Vite 前端，Vercel Node.js API 函数，知乎开放平台 HTTP API
 - `health`：服务配置状态，不返回密钥。
 - `hot`：缓存 5 分钟的知乎热榜。
 - `quota` / `usage`：当前匿名设备/IP 剩余额度。
-- `POST analyze`：JSON `{query, count:4..10, use_cache:true, question_url?}`，返回 SSE progress/result/error。
+- `POST analyze`：JSON `{query, count:4..6, use_cache:true, question_url?}`，返回 SSE progress/result/error。
 - `reports`：当前设备历史；DELETE 清除当前设备历史入口。
 - `reports/:id`：当前设备有权访问的报告详情。
 
 修改请求仅接受 APP_ORIGIN 来源和 JSON。浏览器通过同源 cookie 自动携带身份；公开站点不存在密钥设置接口。
+
+## 单条原文分析
+
+输入框下方「我不记得问题」支持知乎回答/文章链接和粘贴正文。链接模式通过公共 API 严格匹配目标内容，只分析返回片段；无法匹配时提示粘贴正文，不用其他回答替代。正文支持 20–12000 字符，不验证其与知乎原文是否一致。单条分析沿用相同额度，只对一条内容拆解、取证、评分，不展示排名。粘贴正文的报告缓存按设备隔离。
+
+`POST analyze` 可接受 `{mode:"single", answer_url?:string, source_text?:string}`，至少提供一种来源。候选重排模式仅接受 4、5、6 条。

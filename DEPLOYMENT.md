@@ -39,3 +39,7 @@ Redis 仅使用 `zationality:v2:` 前缀。报告按内容键共享缓存 7 天�
 ## Hobby 函数数量
 
 原站已占用 12 个函数。为新增 Zationality，原 generate_invites 与 generate_member_codes 的处理函数原样移至 lib/code-generators，由一个 generate-codes 函数分发，Vercel rewrites 保持原 API URL。合计仍为 12 个函数。
+
+## 单条分析
+
+单条分析与候选重排通过同一 analyze 接口、admit 规则计次；正文报告缓存键包含匿名设备标识。请求体上限 64 KB，正文限制 12000 字符，链接模式仅使用公共 API，不直接抓取任意网页。链接摘要与用户粘贴正文分别标注，不宣称从链接获取全文。

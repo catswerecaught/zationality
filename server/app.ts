@@ -18,7 +18,7 @@ app.use((req, res, next) => {
   }
   next();
 });
-app.use(express.json({ limit: '16kb' }));
+app.use(express.json({ limit: '64kb' }));
 app.use('/api', (req, res, next) => {
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -58,7 +58,7 @@ app.post('/api/analyze', wrap(async (req, res) => {
   if (!process.env.DEEPSEEK_API_KEY || !process.env.ZHIHU_ACCESS_SECRET) { res.status(503).json({ error: '分析服务尚未配置，请联系站点管理员。' }); return; }
   const identity = visitor(req, res);
   const input = { ...parsed.data, use_cache: true };
-  const id = cacheKey(input);
+  const id = cacheKey(input, identity.device);
   let cached = await readReport(id);
   const token = randomUUID();
   const lockKey = `${prefix}run:${id}`;
@@ -85,7 +85,7 @@ app.post('/api/analyze', wrap(async (req, res) => {
     res.on('close', () => { if (!res.writableEnded) controller.abort(); });
     const heartbeat = setInterval(() => { if (!res.destroyed) res.write(': keep-alive\n\n'); }, 10000);
     try {
-      const report = await runPipeline(input, p => send('progress', p), controller.signal);
+      const report = await runPipeline(input, p => send('progress', p), controller.signal, identity.device);
       try { await saveReport(report); await rememberReport(identity.device, id); }
       catch { report.warnings.push('报告未能保存到缓存，请保留当前页面。'); }
       send('result', report);

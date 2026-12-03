@@ -3,7 +3,7 @@ export type FactStatus = 'supported' | 'contradicted' | 'mixed' | 'unverified';
 export interface Candidate {
   id: string; title: string; author: string; avatar: string; url: string;
   excerpt: string; original_rank: number; votes: number | null; edited_at: string | null;
-  content_scope: 'search_excerpt' | 'answer_summary';
+  content_scope: 'search_excerpt' | 'answer_summary' | 'pasted_text';
 }
 export interface Evidence {
   id: string; title: string; url: string; snippet: string; published_at: string | null;
@@ -22,6 +22,7 @@ export interface Audit extends Candidate {
   web_search_used: boolean; limitations: string[];
 }
 export interface Report {
+  mode?: 'rank' | 'single';
   id: string; query: string; requested_count: number; recalled_count: number; audited_count: number;
   created_at: string; duration_ms: number; model: string; cache_hit: boolean;
   search_provider?: 'zhihu_global'; pipeline_version?: string;
