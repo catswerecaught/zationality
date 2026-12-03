@@ -7,6 +7,8 @@ await mkdir(path.join(destination, 'zationality'), { recursive: true });
 await cp('dist', path.join(destination, 'zationality'), { recursive: true });
 await mkdir(path.join(destination, 'api'), { recursive: true });
 await build({ entryPoints: ['server/app.ts'], outfile: path.join(destination, 'api/zationality.js'), bundle: true, platform: 'node', format: 'esm', target: 'node22', banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" } });
+const bundleFile = path.join(destination, 'api/zationality.js');
+await writeFile(bundleFile, (await readFile(bundleFile, 'utf8')).replace(/[ \t]+$/gm, ''));
 const configFile = path.join(destination, 'vercel.json');
 let config = {};
 try { config = JSON.parse(await readFile(configFile, 'utf8')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
